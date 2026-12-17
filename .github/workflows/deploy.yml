@@ -1,98 +1,22 @@
 name: Deploy content-maestro
-
-on:
-  workflow_dispatch:
-  workflow_run:
-    workflows: ["Release content-maestro"]
-    types:
-      - completed
-    branches:
-      - main
-
 permissions:
   contents: read
-
 jobs:
   deploy:
     runs-on: ubuntu-latest
     if: ${{ github.event.workflow_run.conclusion == 'success' || github.event_name == 'workflow_dispatch' }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v3
-
-      - name: Get repository name
-        id: repo_name
-        run: echo "repo=$(basename ${{ github.repository }})" >> $GITHUB_OUTPUT
-
-      - name: Execute remote commands via SSH
-        uses: appleboy/ssh-action@v1.1.0
-        with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USER }}
-          password: ${{ secrets.SSH_PASSWORD }}
-          script: |
-            set -e  # Exit on any command error
-
-            if ! systemctl is-active --quiet docker; then
-              echo "Docker is not running. Starting Docker..."
-              sudo systemctl start docker
-            fi
-
-            if [ ! -e /var/run/docker.sock ]; then
-              echo "Docker socket does not exist at /var/run/docker.sock"
-              exit 1
-            fi
-
-            if [ ! -w /var/run/docker.sock ]; then
-              echo "Current user does not have write access to Docker socket."
-              sudo chmod 666 /var/run/docker.sock
-            fi
-
-            if ! groups $USER | grep -q docker; then
-              echo "Adding $USER to docker group"
-              sudo usermod -aG docker $USER
-              newgrp docker
-            fi
-
-            echo "Docker setup complete. Proceeding with deployment."
-
-            REPO_NAME="${{ github.repository }}"
-            REPO_FOLDER="$HOME/apps/${REPO_NAME##*/}"
-
-            echo "Deploying $REPO_NAME to $REPO_FOLDER"
-
-            if ! command -v docker >/dev/null 2>&1; then
-              echo "Installing Docker..."
-              sudo apt-get update
-              sudo apt-get install -y docker.io
-            fi
-
-            if [ -d "$REPO_FOLDER" ]; then
-              echo "Removing existing repository folder..."
-              rm -rf "$REPO_FOLDER"
-            fi
-
-            echo "Cloning new version of the repository..."
-            git clone "https://github.com/${{ github.repository }}.git" "$REPO_FOLDER"
-
-            cd "$REPO_FOLDER"
-
-            echo "Setting up .env file..."
-            echo "${{ secrets.ENV_PROD }}" > .env
-
-            LATEST_TAG=$(curl -s https://api.github.com/repos/${{ github.repository }}/tags | grep -o '"name": "[^"]*' | head -1 | cut -d'"' -f4)
-            APP_VERSION=${LATEST_TAG:-dev}
-            echo "Latest tag: $APP_VERSION"
-
-            echo "Building Docker image with version $APP_VERSION"
-            export APP_VERSION
-            docker compose build --build-arg APP_VERSION=$APP_VERSION
-
-            if docker inspect content-maestro >/dev/null 2>&1; then
-              echo "Stopping and removing existing container..."
-              docker compose down --rmi all
-            fi
-
-            docker compose up -d
-
-            echo "Deployment complete!"
+    - name: Checkout repository
+      uses: actions/checkout@v3
+    - name: Get repository name
+      id: repo_name
+      run: echo "repo=$(basename ${{ github.repository }})" >> $GITHUB_OUTPUT
+    - name: Execute remote commands via SSH
+      uses: appleboy/ssh-action@v1.1.0
+      with:
+        host: ${{ secrets.SSH_HOST }}
+        username: ${{ secrets.SSH_USER }}
+        password: ${{ secrets.SSH_PASSWORD }}
+        script: "set -e  # Exit on any command error\n\nif ! systemctl is-active --quiet docker; then\n  echo \"Docker is not running. Starting Docker...\"\n  sudo systemctl start docker\nfi\n\nif [ ! -e /var/run/docker.sock ]; then\n  echo \"Docker socket does not exist at /var/run/docker.sock\"\n  exit 1\nfi\n\nif [ ! -w /var/run/docker.sock ]; then\n  echo \"Current user does not have write access to Docker socket.\"\n  sudo chmod 666 /var/run/docker.sock\nfi\n\nif ! groups $USER | grep -q docker; then\n  echo \"Adding $USER to docker group\"\n  sudo usermod -aG docker $USER\n  newgrp docker\nfi\n\necho \"Docker setup complete. Proceeding with deployment.\"\n\nREPO_NAME=\"${{ github.repository }}\"\nREPO_FOLDER=\"$HOME/apps/${REPO_NAME##*/}\"\n\necho \"Deploying $REPO_NAME to $REPO_FOLDER\"\n\nif ! command -v docker >/dev/null 2>&1; then\n  echo \"Installing Docker...\"\n  sudo apt-get update\n  sudo apt-get install -y docker.io\nfi\n\nif [ -d \"$REPO_FOLDER\" ]; then\n  echo \"Removing existing repository folder...\"\n  rm -rf \"$REPO_FOLDER\"\nfi\n\necho \"Cloning new version of the repository...\"\ngit clone \"https://github.com/${{ github.repository }}.git\" \"$REPO_FOLDER\"\n\ncd \"$REPO_FOLDER\"\n\necho \"Setting up .env file...\"\necho \"${{ secrets.ENV_PROD }}\" > .env\n\nLATEST_TAG=$(curl -s https://api.github.com/repos/${{ github.repository }}/tags | grep -o '\"name\": \"[^\"]*' | head -1 | cut -d'\"' -f4)\nAPP_VERSION=${LATEST_TAG:-dev}\necho \"Latest tag: $APP_VERSION\"\n\necho \"Building Docker image with version $APP_VERSION\"\nexport APP_VERSION\ndocker compose build --build-arg APP_VERSION=$APP_VERSION\n\nif docker inspect content-maestro >/dev/null 2>&1; then\n  echo \"Stopping and removing existing container...\"\n  docker compose down --rmi all\nfi\n\ndocker compose up -d\n\necho \"Deployment complete!\""
+'on':
+  workflow_dispatch: null

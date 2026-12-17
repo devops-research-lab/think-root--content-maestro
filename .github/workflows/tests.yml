@@ -1,16 +1,4 @@
 name: Go Tests
-
-on:
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - "README.md"
-      - "LICENSE"
-  pull_request:
-    branches:
-      - main
-
 jobs:
   test:
     name: Run Go Tests
@@ -19,44 +7,42 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+    - name: Checkout repository
+      uses: actions/checkout@v4
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: ^1.24
+        check-latest: true
+    - name: Get dependencies
+      run: go mod tidy
+    - name: Run tests
+      run: go test -v -race -coverprofile=coverage.out ./...
+    - name: Convert coverage to badge
+      run: "total_coverage=$(go tool cover -func=coverage.out | grep total | grep -Eo '[0-9]+\\.[0-9]+')\nrounded_coverage=$(printf \"%.0f\" $total_coverage)\nif [ $rounded_coverage -lt 50 ]; then\n  color=\"red\"\nelif [ $rounded_coverage -lt 80 ]; then\n  color=\"yellow\"\nelse\n  color=\"brightgreen\"\nfi\necho \"COVERAGE=$rounded_coverage\" >> $GITHUB_ENV\necho \"COLOR=$color\" >> $GITHUB_ENV\n"
+    - name: Update README badge
+      run: 'sed -i "s|https://img.shields.io/badge/Coverage-.*-.*\.svg|https://img.shields.io/badge/Coverage-${{ env.COVERAGE }}%25-${{ env.COLOR }}.svg|" README.md
 
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: "^1.24"
-          check-latest: true
+        '
+    - name: Commit changes
+      if: github.ref == 'refs/heads/main'
+      run: 'git config --local user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Get dependencies
-        run: go mod tidy
+        git config --local user.name "github-actions[bot]"
 
-      - name: Run tests
-        run: go test -v -race -coverprofile=coverage.out ./...
+        git add README.md
 
-      - name: Convert coverage to badge
-        run: |
-          total_coverage=$(go tool cover -func=coverage.out | grep total | grep -Eo '[0-9]+\.[0-9]+')
-          rounded_coverage=$(printf "%.0f" $total_coverage)
-          if [ $rounded_coverage -lt 50 ]; then
-            color="red"
-          elif [ $rounded_coverage -lt 80 ]; then
-            color="yellow"
-          else
-            color="brightgreen"
-          fi
-          echo "COVERAGE=$rounded_coverage" >> $GITHUB_ENV
-          echo "COLOR=$color" >> $GITHUB_ENV
+        git commit -m "docs: Updated coverage badge." || echo "No changes to commit"
 
-      - name: Update README badge
-        run: |
-          sed -i "s|https://img.shields.io/badge/Coverage-.*-.*\.svg|https://img.shields.io/badge/Coverage-${{ env.COVERAGE }}%25-${{ env.COLOR }}.svg|" README.md
-
-      - name: Commit changes
-        if: github.ref == 'refs/heads/main'
-        run: |
-          git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
-          git add README.md
-          git commit -m "docs: Updated coverage badge." || echo "No changes to commit"
-          git push || echo "No changes to push"
+        git push || echo "No changes to push"'
+'on':
+  push:
+    branches:
+    - main
+    paths-ignore:
+    - README.md
+    - LICENSE
+  pull_request:
+    branches:
+    - main
+  workflow_dispatch: null
